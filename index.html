@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>نظام الأقساط – كرار</title>
+<style>
+/* نفس التنسيقات بالضبط */
+body{font-family:Arial,"Tahoma","Noto Naskh Arabic","Amiri",sans-serif;direction:rtl;background:linear-gradient(to left,#0d47a1,#1976d2);margin:0;padding:20px;font-weight:bold;}
+.container{background:#fff;max-width:1200px;margin:auto;padding:20px;border-radius:15px;}
+h1{text-align:center;color:#0d47a1;font-weight:bold}
+.box{background:#fff3e0;border:2px solid orange;border-radius:10px;padding:15px;margin-bottom:15px;}
+.box h2{margin-top:0;color:#0d47a1;font-weight:bold;font-size:18px;}
+input,button{padding:10px;width:100%;margin:5px 0;border-radius:8px;border:1px solid #ccc;font-weight:bold;box-sizing:border-box;}
+button{background:#0d47a1;color:#fff;border:none;cursor:pointer}
+button:hover{background:#08306b}
+#loginBtn, #closeBtn{background:#6a1b9a;color:#fff;border:2px solid #4a148c;font-weight:bold;border-radius:8px;padding:10px;cursor:pointer;width:100%;margin:10px 0;}
+#loginBtn:hover, #closeBtn:hover {background:#7b1fa2;}
+#search{background:#cce5ff} #name{background:#d4edda} #item{background:#e2d6f3} #phone{background:#fff3cd} #total{background:#ffe5b4} #paid{background:#f8d7da}
+table{width:100%;border-collapse:collapse;margin-top:15px;font-size:14px;font-weight:bold;}
+th,td{border:1px solid #ccc;padding:7px;text-align:center;font-weight:bold;}
+th{background:#0d47a1;color:#fff} .hidden{display:none}
+.pay{background:#2e7d32} .addDebt{background:#ff9800} .report{background:#6a1b9a} .delete{background:#c62828} .whatsapp{background:#25d366} .logout{background:#555}
+.overdue{background:#ffebee;color:#b71c1c;font-weight:bold;}
+.totalBox{background:#fff3e0;border:2px solid orange;padding:15px;border-radius:10px;margin-bottom:15px;font-size:18px;text-align:center;font-weight:bold;}
+#reportModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);overflow:auto;z-index:9999;}
+#reportContent{background:#fff;margin:20px auto;padding:20px;border-radius:10px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;font-weight:bold;position:relative;}
+#closeReportBtn{position:absolute;top:10px;right:15px;background:#c62828;color:#fff;border:none;border-radius:50%;width:30px;height:30px;font-size:18px;cursor:pointer;font-weight:bold;}
+#closeReportBtn:hover{background:#b71c1c;}
+button.deletePay, button.deleteItem{background:#c62828;color:#fff;border:none;border-radius:5px;cursor:pointer;padding:3px 6px;font-weight:bold;}
+button.deletePay:hover, button.deleteItem:hover{background:#b71c1c;}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🔐 نظام إدارة الأقساط – كرار</h1>
+
+<div class="totalBox" id="totalDebt">
+💰 مجموع الديون: 0 | 💵 الديون المستلمة للشهر: <span id="receivedThisMonth">0</span> 
+<button onclick="resetReceived()" style="margin-left:10px;padding:5px 10px;background:#c62828;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:bold;">❌ حذف الديون المستلمة</button>
+</div>
+
+<div class="box">
+<h2>🔍 خانة البحث ومعرفة المتأخرين</h2>
+<input id="search" placeholder="بحث بالاسم أو الهاتف">
+<button onclick="filterOverdue()">⏰ المتأخرين</button>
+<button onclick="resetFilter()">📋 عرض الكل</button>
+</div>
+
+<div class="box">
+<h2>➕ خانة إضافة زبون</h2>
+<input id="name" placeholder="اسم الزبون">
+<input id="item" placeholder="نوع السلعة">
+<input id="phone" placeholder="رقم الهاتف">
+<input id="total" type="number" placeholder="المبلغ الكلي">
+<input id="paid" type="number" placeholder="المدفوع">
+<button onclick="add()">إضافة زبون</button>
+</div>
+
+<div class="box secure hidden" id="printEditBox">
+<h2>📝 الطباعة والحذف والتعديل</h2>
+<button id="printBtn">🖨️ طباعة القائمة</button>
+<button id="editDeleteBtn">✏️🗑️ تعديل / حذف زبون</button>
+<button id="backupBtn">💾 حفظ نسخة احتياطية</button>
+<button id="restoreBtn">♻️ استرجاع نسخة احتياطية</button>
+</div>
+
+<button id="loginBtn" onclick="login()">🔑 الدخول إلى واجهة التسديد</button>
+<button id="closeBtn" style="display:none;" onclick="closePayment()">🔒 إغلاق</button>
+
+<table>
+<thead>
+<tr>
+<th>#</th><th>الاسم</th><th>السلعة</th><th>الهاتف</th><th>الكلي</th><th>المدفوع</th><th>المتبقي</th><th>واتساب</th>
+<th class="secure hidden">تسديد</th><th class="secure hidden">دين</th><th class="secure hidden">كشف</th>
+</tr>
+</thead>
+<tbody id="list"></tbody>
+</table>
+</div>
+
+<div id="reportModal">
+<div id="reportContent">
+<button id="closeReportBtn">×</button>
+<h3>كشف الحساب</h3>
+<div id="reportTable"></div>
+</div>
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+<script>
+// === Firebase configuration ===
+const firebaseConfig = {
+  apiKey: "AIzaSyCu5BTre1TOdvn_awY3Ve0DiKh_jxRgCno",
+  authDomain: "karar-6e149.firebaseapp.com",
+  databaseURL: "https://karar-6e149-default-rtdb.firebaseio.com",
+  projectId: "karar-6e149",
+  storageBucket: "karar-6e149.appspot.com",
+  messagingSenderId: "450636265245",
+  appId: "1:450636265245:web:9c8d8be24f8cb660e793f4"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// متغيرات
+let PASSWORD="karar";
+let secureMode=false;
+let showOnlyOverdue=false;
+let receivedThisMonth=0;
+
+// عناصر DOM
+let name=document.getElementById("name");
+let item=document.getElementById("item");
+let phone=document.getElementById("phone");
+let total=document.getElementById("total");
+let paid=document.getElementById("paid");
+let search=document.getElementById("search");
+let list=document.getElementById("list");
+let totalDebtEl=document.getElementById("totalDebt");
+let reportModal=document.getElementById("reportModal");
+let reportTable=document.getElementById("reportTable");
+let loginBtn=document.getElementById("loginBtn");
+let closeBtn=document.getElementById("closeBtn");
+let printEditBox=document.getElementById("printEditBox");
+let printBtn=document.getElementById("printBtn");
+let editDeleteBtn=document.getElementById("editDeleteBtn");
+let closeReportBtn=document.getElementById("closeReportBtn");
+let backupBtn=document.getElementById("backupBtn");
+let restoreBtn=document.getElementById("restoreBtn");
+
+// دوال مساعدة
+function formatNumber(n){return n.toLocaleString('de-DE');}
+function daysBetween(d){return (Date.now()-new Date(d).getTime())/86400000;}
+function lastPayDate(c){return c.log && c.log.length ? c.log[c.log.length-1].date : c.createdAt;}
+
+// ========================
+// جلب البيانات من Firebase
+// ========================
+function fetchData(){
+    db.ref('customers').once('value').then(snapshot=>{
+        let data = snapshot.val() || [];
+        renderTable(data);
+    });
+}
+
+function renderTable(data){
+    list.innerHTML="";
+    let totalDebt=0;
+    let index=1;
+    Object.keys(data).forEach(key=>{
+        let c = data[key];
+        let last = lastPayDate(c) || c.createdAt;
+        let overdue = last && daysBetween(last)>30;
+        if(showOnlyOverdue && !overdue) return;
+        let q = search.value.toLowerCase();
+        if(search.value && !c.name.toLowerCase().includes(q) && !c.phone.includes(q)) return;
+
+        let rem = c.total - c.paid;
+        totalDebt += rem;
+
+        let tr=document.createElement("tr");
+        tr.innerHTML=`<td>${index}</td><td>${c.name}</td><td>${c.item}</td><td>${c.phone}</td><td>${formatNumber(c.total)}</td><td>${formatNumber(c.paid)}</td><td>${formatNumber(rem)}</td>
+        <td><button class="whatsapp">💬</button></td>
+        ${secureMode?`<td><button class="pay">تسديد</button></td><td><button class="addDebt">➕</button></td><td><button class="report">كشف</button></td>`:""}`;
+        list.appendChild(tr);
+
+        tr.querySelector(".whatsapp").addEventListener("click", () => {
+    let phoneNum = c.phone.trim();
+    if(phoneNum.startsWith("0")) phoneNum = "964" + phoneNum.slice(1); // يحول 077xxxx إلى 96477xxxx
+
+    let msg = `📋 كشف الحساب\n`;
+    msg += `الزبون: ${c.name}\n`;
+    msg += `رقم الهاتف: ${c.phone}\n`;
+    msg += `السلع: ${c.items.map(it => it.name).join(", ")}\n`;
+    msg += `المبلغ الكلي: ${formatNumber(c.total)} دينار\n`;
+    msg += `المدفوع: ${formatNumber(c.paid)} دينار\n`;
+    msg += `المتبقي: ${formatNumber(c.total - c.paid)} دينار\n\n`;
+    msg += `💰 الدفعات:\n`;
+    if(c.log && c.log.length){
+        c.log.forEach((l,i) => {
+            if(l.type === "pay") msg += `${i+1}- ${formatNumber(l.amount)} دينار بتاريخ ${new Date(l.date).toLocaleString()}\n`;
+        });
+    } else {
+        msg += `لا توجد دفعات حتى الآن.\n`;
+    }
+
+    window.open(`https://wa.me/${phoneNum}?text=${encodeURIComponent(msg)}`, '_blank');
+});
+
+        if(secureMode){
+            tr.querySelector(".pay").addEventListener("click",()=>payCustomer(key,c));
+            tr.querySelector(".addDebt").addEventListener("click",()=>addDebtCustomer(key,c));
+            tr.querySelector(".report").addEventListener("click",()=>showReportFirebase(key,c));
+        }
+
+        index++;
+    });
+
+    totalDebtEl.innerHTML = `💰 مجموع الديون: ${formatNumber(totalDebt)} | 💵 الديون المستلمة للشهر: <span id="receivedThisMonth">${formatNumber(receivedThisMonth)}</span>
+    <button onclick="resetReceived()" style="margin-left:10px;padding:5px 10px;background:#c62828;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:bold;">❌ حذف الديون المستلمة</button>`;
+}
+
+// إضافة زبون جديد
+function add(){
+    if(!name.value||!item.value||!phone.value||total.value<=0) return alert("أكمل البيانات");
+    let newCustomer={name:name.value,item:item.value,phone:phone.value,total:+total.value,paid:+paid.value,log:[],items:[{name:item.value,price:+total.value}],createdAt:new Date().toISOString()};
+    db.ref('customers').push(newCustomer).then(()=>{fetchData(); name.value=""; item.value=""; phone.value=""; total.value=""; paid.value="";});
+}
+
+// تسديد زبون
+function payCustomer(key,c){
+    let amount=+prompt("ادخل مبلغ التسديد:");
+    if(amount<=0 || amount>(c.total-c.paid)) return alert("مبلغ غير صالح");
+    c.paid += amount;
+    receivedThisMonth += amount;
+    if(!c.log) c.log=[];
+    c.log.push({type:"pay",amount,date:new Date().toISOString()});
+    db.ref('customers/'+key).set(c).then(()=>fetchData());
+}
+
+// إضافة دين جديد
+function addDebtCustomer(key,c){
+    let amount=+prompt("ادخل مبلغ الدين الجديد:");
+    if(amount<=0) return alert("مبلغ غير صالح");
+    let newItem = prompt("ادخل نوع السلعة الجديدة:");
+    if(!newItem) return alert("أكمل نوع السلعة");
+    c.total += amount;
+    c.item += " + " + newItem;
+    if(!c.items) c.items=[];
+    c.items.push({name:newItem,price:amount});
+    if(!c.log) c.log=[];
+    c.log.push({type:"debt",amount,date:new Date().toISOString()});
+    db.ref('customers/'+key).set(c).then(()=>fetchData());
+}
+
+// كشف الحساب
+function showReportFirebase(key,c){
+    let htmlMain = `<table style="width:100%;border-collapse:collapse;font-weight:bold;margin-bottom:10px;">
+    <tr><th>الاسم</th><th>رقم الهاتف</th><th>نوع السلع</th><th>المدفوع</th><th>المتبقي</th></tr>
+    <tr><td>${c.name}</td><td>${c.phone}</td><td>${c.item}</td><td>${formatNumber(c.paid)}</td><td>${formatNumber(c.total-c.paid)}</td></tr>
+    </table>`;
+
+    let htmlLog = `<table style="width:100%;border-collapse:collapse;font-weight:bold;margin-bottom:10px;">
+    <tr><th>#</th><th>نوع</th><th>المبلغ</th><th>التاريخ</th><th>حذف</th></tr>`;
+    if(c.log)c.log.forEach((l,i)=>{if(l.type=="pay") htmlLog+=`<tr><td>${i+1}</td><td>تسديد</td><td>${formatNumber(l.amount)}</td><td>${new Date(l.date).toLocaleString()}</td><td><button class="deletePay" data-l="${i}">❌</button></td></tr>`;});
+    htmlLog+="</table>";
+
+    let htmlItems = `<h4>📦 المواد المشتراة</h4><table style="width:100%;border-collapse:collapse;font-weight:bold;"><tr><th>#</th><th>المادة</th><th>السعر</th><th>حذف</th></tr>`;
+    if(c.items)c.items.forEach((it,idx)=>{htmlItems+=`<tr><td>${idx+1}</td><td>${it.name}</td><td>${formatNumber(it.price)}</td><td><button class="deleteItem" data-i="${idx}">❌</button></td></tr>`;});
+    htmlItems+="</table>";
+
+    reportTable.innerHTML = htmlMain + htmlLog + htmlItems;
+    reportModal.style.display="block";
+
+    reportTable.querySelectorAll(".deletePay").forEach(b=>{
+        b.addEventListener("click",()=>{
+            let lIndex=b.dataset.l;
+            if(confirm("تأكيد حذف هذه الدفعة؟")){
+                let logItem = c.log[lIndex];
+                if(logItem.type=="pay"){c.paid -= logItem.amount; receivedThisMonth -= logItem.amount;}
+                c.log.splice(lIndex,1);
+                db.ref('customers/'+key).set(c).then(()=>{fetchData(); showReportFirebase(key,c);});
+            }
+        });
+    });
+
+    reportTable.querySelectorAll(".deleteItem").forEach(b=>{
+        b.addEventListener("click",()=>{
+            let iIndex = b.dataset.i;
+            if(confirm("تأكيد حذف هذه المادة؟")){
+                let price = c.items[iIndex].price;
+                c.total -= price;
+                c.items.splice(iIndex,1);
+                db.ref('customers/'+key).set(c).then(()=>{fetchData(); showReportFirebase(key,c);});
+            }
+        });
+    });
+}
+// ✅ زر التعديل والحذف مع Firebase
+editDeleteBtn.addEventListener("click", () => {
+    let n = prompt("ادخل رقم الزبون:"); 
+    if (!n) return; 
+    let i = parseInt(n) - 1; // تحويل الرقم لمؤشر صحيح
+    if (i < 0) return alert("رقم غير صحيح");
+
+    // جلب جميع الزبائن من Firebase
+    db.ref('customers').once('value').then(snapshot => {
+        let keys = Object.keys(snapshot.val() || {});
+        if (i >= keys.length) return alert("رقم غير صحيح");
+        let key = keys[i];
+        let c = snapshot.val()[key];
+
+        let action = prompt("1 لحذف | 2 لتعديل");
+
+        if (action == "1") {
+            if (confirm("تأكيد الحذف؟")) {
+                db.ref('customers/' + key).remove().then(() => {
+                    fetchData();
+                    alert("تم حذف الزبون بنجاح");
+                });
+            }
+        } else if (action == "2") {
+            c.name = prompt("الاسم", c.name) || c.name;
+            c.phone = prompt("الهاتف", c.phone) || c.phone;
+            c.item = prompt("السلعة", c.item) || c.item;
+            c.total = parseFloat(prompt("المبلغ الكلي", c.total)) || c.total;
+            c.paid = parseFloat(prompt("المدفوع", c.paid)) || c.paid;
+
+            db.ref('customers/' + key).set(c).then(() => {
+                fetchData();
+                alert("تم تعديل بيانات الزبون بنجاح");
+            });
+        }
+    });
+});
+closeReportBtn.addEventListener("click",()=>{reportModal.style.display="none";});
+
+// البحث والفلاتر
+function resetReceived(){if(confirm("هل تريد حذف الديون المستلمة لهذا الشهر؟")){receivedThisMonth=0;show();}}
+function filterOverdue(){showOnlyOverdue=true; fetchData();}
+function resetFilter(){showOnlyOverdue=false; search.value=""; fetchData();}
+
+function login(){if(prompt("كلمة المرور:")==PASSWORD){secureMode=true; loginBtn.style.display="none"; closeBtn.style.display="block"; printEditBox.classList.remove("hidden"); document.querySelectorAll(".secure").forEach(e=>e.classList.remove("hidden")); fetchData();}}
+function closePayment(){secureMode=false; loginBtn.style.display="block"; closeBtn.style.display="none"; printEditBox.classList.add("hidden"); document.querySelectorAll(".secure").forEach(e=>e.classList.add("hidden")); fetchData();}
+
+// الطباعة والنسخ الاحتياطي
+// دالة طباعة مع أسماء الأعمدة
+printBtn.addEventListener("click", () => {
+    db.ref('customers').once('value').then(snapshot => {
+        let rows = "";
+        snapshot.forEach(child => {
+            let c = child.val();
+            rows += `<tr>
+                <td>${c.name}</td>
+                <td>${c.item}</td>
+                <td>${c.phone}</td>
+                <td>${formatNumber(c.total)}</td>
+                <td>${formatNumber(c.paid)}</td>
+                <td>${formatNumber(c.total - c.paid)}</td>
+            </tr>`;
+        });
+
+        let w = window.open("", "", "width=900,height=700");
+        w.document.write(`
+            <html dir="rtl">
+            <head>
+                <meta charset="UTF-8">
+                <style>
+                    body { font-family: Arial; text-align: center; font-weight: bold; }
+                    table { width: 100%; border-collapse: collapse; }
+                    th, td { border: 1px solid #000; padding: 6px; font-weight: bold; }
+                    th { background: #eee; }
+                </style>
+            </head>
+            <body>
+                <h3>قائمة الأقساط</h3>
+                <table>
+                    <tr>
+                        <th>اسم الزبون</th>
+                        <th>السلعة</th>
+                        <th>رقم الهاتف</th>
+                        <th>المبلغ الكلي</th>
+                        <th>المدفوع</th>
+                        <th>المتبقي</th>
+                    </tr>
+                    ${rows}
+                </table>
+            </body>
+            </html>
+        `);
+        w.document.close();
+        w.print();
+    });
+});
+
+// النسخ الاحتياطي والاسترجاع
+backupBtn.addEventListener("click", () => {
+    db.ref('customers').once('value').then(snapshot=>{
+        const dataStr = JSON.stringify(snapshot.val());
+        const blob = new Blob([dataStr], { type: "application/json" });
+        const url = URL.createObjectURL(blob);const a = document.createElement("a");
+        a.href = url;
+        a.download = "backup_aqsat.json";
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+});
+
+restoreBtn.addEventListener("click", () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.onchange = e => {
+        const file = e.target.files[0];
+        const reader = new FileReader();
+        reader.onload = event => {
+            try {
+                const restoredData = JSON.parse(event.target.result);
+                db.ref('customers').set(restoredData).then(() => {
+                    fetchData();
+                    alert("تم استرجاع النسخة الاحتياطية بنجاح!");
+                });
+            } catch(err) {
+                alert("خطأ في الملف!");
+            }
+        };
+        reader.readAsText(file);
+    };
+    input.click();
+});
+
+// تحميل البيانات أول مرة
+fetchData();
+// ✅ كلمة سر عند فتح الصفحة
+let password = prompt("أدخل كلمة المرور:");
+if(password !== "karar"){
+    alert("كلمة المرور غير صحيحة! سيتم إغلاق الصفحة.");
+    document.body.innerHTML = ""; // يخفي كل المحتوى
+    throw new Error("كلمة المرور غير صحيحة"); // يمنع باقي السكربت من العمل
+}search.addEventListener("input", () => { fetchData(); });
+// دالة تسديد الزبون مع الحذف التلقائي عند اكتمال الدفع
+function payCustomer(key, c) {
+    let amount = +prompt("ادخل مبلغ التسديد:");
+    if (amount <= 0 || amount > (c.total - c.paid)) {
+        alert("مبلغ غير صالح");
+        return;
+    }
+
+    c.paid += amount;
+    receivedThisMonth += amount;
+
+    if (!c.log) c.log = [];
+    c.log.push({ type: "pay", amount, date: new Date().toISOString() });
+
+    // تحقق إذا دفع كامل المبلغ
+    if (c.paid >= c.total) {
+        db.ref('customers/' + key).remove().then(() => {
+            fetchData();
+            alert("تم حذف الزبون لأنه أكمل دفعه.");
+        }).catch(err => alert("حدث خطأ عند الحذف: " + err));
+    } else {
+        db.ref('customers/' + key).set(c).then(() => fetchData());
+    }
+}
+function resetReceived(){
+    if(confirm("هل تريد حذف الديون المستلمة لهذا الشهر؟")){
+        receivedThisMonth = 0;
+        // تحديث الرقم في الصفحة مباشرة
+        document.getElementById("receivedThisMonth").textContent = formatNumber(receivedThisMonth);
+    }
+}
+</script>
+</body>
+</html>
